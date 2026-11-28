@@ -20,7 +20,7 @@ window.E27 = {
   nombre: "Agarfa",
   de: "Olmo",
   /* SHA-256 de la contraseña de acceso (ahora provisional: enero2027). Ver README para cambiarla. */
-  passHash: "56c1e0437311c3d832f5dcbd0984d912e057e87f48fb885a6cb97d0018148ce6",
+  passHash: "45553cb1d7ff20a12ab1cb54e5f5f4d625f27ec5f13be96ebf4912745d217258",
   bienvenida: "Para ti, Agarfa ❤️",
   final: "Gracias por abrir cada día. Este enero era para ti. Te quiero. — Olmo",
 

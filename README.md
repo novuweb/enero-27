@@ -4,7 +4,7 @@ Web estática (HTML/CSS/JS), sin servidor ni base de datos. Todo el contenido es
 
 ## Contraseña de acceso
 En `days.js`, campo `passHash` = SHA-256 de la contraseña (no distingue mayúsculas, se recortan espacios).
-Ahora es provisional: `enero2027`. Para cambiarla:
+Ahora es: `2812`. Para cambiarla:
 `node -e "console.log(require('crypto').createHash('sha256').update('NUEVA'.toLowerCase()).digest('hex'))"`
 
 ## Añadir contenido a un día
