@@ -8,10 +8,11 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pad = (n) => String(n).padStart(2, "0");
 
   /* ---------------- hora (servidor, Madrid) ---------------- */
   let offset = 0;
-  const probar = new URLSearchParams(location.search).get("probar"); // ?probar=2027-01-15 (solo para ti, ver README)
+  const probar = new URLSearchParams(location.search).get("probar"); // ?probar=2026-12-10 (solo para ti, ver README)
   async function syncTime() {
     try {
       const r = await fetch(location.pathname + "?_=" + Date.now(), { method: "HEAD", cache: "no-store" });
@@ -19,45 +20,27 @@
       if (d) offset = Date.parse(d) - Date.now();
     } catch (e) {}
   }
-  function nowDate() {
-    if (probar && /^\d{4}-\d{2}-\d{2}$/.test(probar)) {
-      const real = madrid(new Date(Date.now() + offset));
-      return Date.UTC(+probar.slice(0, 4), +probar.slice(5, 7) - 1, +probar.slice(8, 10), real.hour, real.minute, real.second);
-    }
+  function madrid(d) {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" })
+      .formatToParts(d).reduce((a, x) => ((a[x.type] = +x.value), a), {});
+  }
+  // "reloj de pared" de Madrid expresado como UTC: restar dos de estos da la diferencia real sin líos de horario de verano
+  function wall() {
     const m = madrid(new Date(Date.now() + offset));
+    if (probar && /^\d{4}-\d{2}-\d{2}$/.test(probar)) return Date.UTC(+probar.slice(0, 4), +probar.slice(5, 7) - 1, +probar.slice(8, 10), m.hour, m.minute, m.second);
     return Date.UTC(m.year, m.month - 1, m.day, m.hour, m.minute, m.second);
   }
-  function madrid(d) {
-    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" })
-      .formatToParts(d).reduce((a, x) => ((a[x.type] = +x.value), a), {});
-    return p;
+  // día desbloqueado: 0 antes del 1/12/2026, N durante diciembre, 31 desde el 1/1/2027
+  function today() {
+    const w = new Date(wall()), y = w.getUTCFullYear(), mo = w.getUTCMonth() + 1, d = w.getUTCDate();
+    if (y < 2026 || (y === 2026 && mo < 12)) return 0;
+    if (y === 2026 && mo === 12) return d;
+    return 31;
   }
-  // "reloj de pared" de Madrid como UTC: restar dos de estos da la diferencia real sin líos de horario de verano
-  function state() {
-    const w = new Date(nowDate());
-    const y = w.getUTCFullYear(), mo = w.getUTCMonth() + 1, d = w.getUTCDate();
-    let phase, day = 0;
-    if (y < 2027) phase = "before";
-    else if (y === 2027 && mo === 1) { phase = "cal"; day = d; }
-    else phase = "after";
-    return { w, y, mo, d, phase, day: phase === "after" ? 31 : day };
-  }
-  const pad = (n) => String(n).padStart(2, "0");
+  const inDec = () => { const w = new Date(wall()); return w.getUTCFullYear() === 2026 && w.getUTCMonth() === 11; };
 
-  /* ---------------- pantallas ---------------- */
-  const screens = { gate: $("#gate"), wait: $("#wait"), cal: $("#cal") };
-  function show(name) { Object.keys(screens).forEach((k) => (screens[k].hidden = k !== name)); }
-  let timer = null;
-
-  function route() {
-    clearInterval(timer);
-    if (store.get("e27_ok", "") !== E.passHash) { show("gate"); return; }
-    const s = state();
-    if (s.phase === "before") { show("wait"); renderWait(); timer = setInterval(renderWait, 1000); }
-    else { show("cal"); renderCal(); timer = setInterval(tickCal, 1000); }
-  }
-
-  /* acceso */
+  /* ---------------- acceso ---------------- */
+  const gate = $("#gate"), cal = $("#cal");
   $("#gate-title").textContent = E.bienvenida;
   async function sha(t) {
     const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t.trim().toLowerCase()));
@@ -70,52 +53,50 @@
     if (ok) { store.set("e27_ok", E.passHash); route(); }
     else { $("#gate-err").hidden = false; $("#gate-pass").select(); }
   });
-
-  /* cuenta atrás */
-  function renderWait() {
-    const s = state();
-    if (s.phase !== "before") { route(); return; }
-    let diff = Date.UTC(2027, 0, 1) - s.w.getTime();
-    if (diff < 0) diff = 0;
-    const d = Math.floor(diff / 864e5), h = Math.floor((diff % 864e5) / 36e5), m = Math.floor((diff % 36e5) / 6e4), sec = Math.floor((diff % 6e4) / 1e3);
-    $("#wait-count").innerHTML = [["días", d], ["horas", h], ["min", m], ["seg", sec]].map(([l, v]) => `<div>${pad(v)}<small>${l}</small></div>`).join("");
+  function route() {
+    const ok = store.get("e27_ok", "") === E.passHash;
+    gate.hidden = ok; cal.hidden = !ok;
+    if (ok) renderCal();
   }
 
-  /* calendario */
-  function opened() { return store.get("e27_abiertos", {}); }
+  /* ---------------- calendario de adviento ---------------- */
+  // Orden fijo y mezclado (como en un calendario real) + tamaños. Probado sin huecos en 4, 6 y 8 columnas.
+  const ORDER = [14, 6, 22, 1, 17, 9, 30, 4, 12, 27, 19, 3, 24, 21, 10, 16, 8, 29, 25, 2, 13, 26, 31, 5, 18, 20, 7, 23, 11, 28, 15];
+  const BIG = [1, 14, 24, 25, 31];
+  const CYCLE = [0, 1, 2, 3, 4, 5, 8, 9, 10];
+  const ICON = { foto: "📷", galeria: "📷", audio: "🎧", video: "🎬", carta: "💌", cancion: "🎵", playlist: "🎵", vale: "🎟️", lista: "💗", quiz: "✨", puzzle: "🧩", antes_despues: "📷", sobre_secreto: "💌", mapa: "🗺️" };
+  const wrapOf = (n) => { if (BIG.includes(n)) return 11; if (n === 8) return 6; if (n === 19) return 7; let k = 0; for (const m of ORDER) { if (m === n) break; if (!BIG.includes(m) && m !== 8 && m !== 19) k++; } return CYCLE[k % CYCLE.length]; };
+  const sizeOf = (n) => (BIG.includes(n) ? "big" : n === 8 ? "wide" : n === 19 ? "tall" : "one");
+  const opened = () => store.get("e27_abiertos", {});
+  const LOCK = '<svg class="lk" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5" fill="#C9A96E"/><path d="M8 11V8a4 4 0 018 0v3" fill="none" stroke="#C9A96E" stroke-width="2.2"/></svg>';
+
+  function sizeGrid() {
+    const g = $("#grid");
+    const cs = getComputedStyle(g), cols = cs.gridTemplateColumns.split(" ").length, gap = parseFloat(cs.columnGap) || 10;
+    g.style.setProperty("--row", (g.clientWidth - gap * (cols - 1)) / cols + "px");
+  }
   function renderCal() {
-    const s = state();
-    const op = opened();
-    const grid = $("#grid");
-    grid.innerHTML = "";
-    for (let n = 1; n <= 31; n++) {
-      const b = el("button", "day");
-      b.type = "button";
-      b.dataset.n = n;
-      const locked = n > s.day, today = s.phase === "cal" && n === s.day;
-      b.classList.add(locked ? "locked" : op[n] ? "done" : today ? "today" : "ready");
-      b.innerHTML = n + (today ? "<small>¡Hoy!</small>" : "");
-      b.setAttribute("aria-label", locked ? `Día ${n}, bloqueado` : `Día ${n}, ${op[n] ? "abierto" : "disponible"}`);
-      b.addEventListener("click", () => openDay(n));
-      grid.appendChild(b);
-    }
-    $("#end").hidden = s.phase !== "after";
-    $("#end").textContent = E.final;
-    tickCal();
+    const day = today(), op = opened(), g = $("#grid");
+    g.innerHTML = "";
+    ORDER.forEach((n) => {
+      const w = window.WRAPS[wrapOf(n)], locked = n > day, isToday = inDec() && n === day, done = !locked && op[n];
+      const b = el("button", "day " + sizeOf(n) + (w.dark ? " dark" : ""));
+      b.type = "button"; b.dataset.n = n;
+      b.style.background = w.bg;
+      b.style.setProperty("--rot", (((n * 73) % 41) / 41 * 4 - 2).toFixed(2) + "deg");
+      b.classList.add(locked ? "locked" : isToday ? "today" : done ? "done" : "ready");
+      const first = E.dias[n].b[0];
+      const label = locked ? `Se abre el ${n} dic` : isToday ? "¡Hoy! ✨" : done ? (first ? ICON[first.tipo] || "💌" : "💌") : "¡Ábreme!";
+      b.innerHTML = `<svg class="art" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${w.svg}</svg><span class="num">${n}</span><span class="lab">${label}</span>` + (locked ? LOCK : "") + (done ? '<span class="chk">✓</span>' : "");
+      b.setAttribute("aria-label", locked ? `Día ${n}, se abre el ${n} de diciembre` : `Día ${n}, ${done ? "abierto" : "disponible"}`);
+      b.addEventListener("click", () => openDay(n, b));
+      g.appendChild(b);
+    });
+    sizeGrid();
   }
-  function tickCal() {
-    const s = state();
-    if (s.phase === "before") { route(); return; }
-    const hr = s.w.getUTCHours();
-    $("#hello").textContent = (hr >= 6 && hr < 20 ? "Buenos días, " : "Buenas noches, ") + E.nombre;
-    if (s.phase === "cal") {
-      const diff = Date.UTC(s.y, s.mo - 1, s.d + 1) - s.w.getTime();
-      const h = Math.floor(diff / 36e5), m = Math.floor((diff % 36e5) / 6e4), sec = Math.floor((diff % 6e4) / 1e3);
-      $("#next").textContent = s.day >= 31 ? "Hoy se abre la última sorpresa 💌" : `Tu próxima sorpresa se abre en: ${pad(h)}:${pad(m)}:${pad(sec)}`;
-      if (tickCal.last && tickCal.last !== s.day) renderCal();
-      tickCal.last = s.day;
-    } else $("#next").textContent = "Todas las sorpresas están abiertas 💗";
-  }
+  addEventListener("resize", () => { if (!cal.hidden) sizeGrid(); });
+  let lastDay = null;
+  setInterval(() => { const d = today(); if (lastDay !== null && d !== lastDay && !cal.hidden) renderCal(); lastDay = d; }, 20000);
 
   function toast(msg) {
     const t = $("#toast");
@@ -123,8 +104,16 @@
     clearTimeout(toast.t);
     toast.t = setTimeout(() => (t.hidden = true), 2400);
   }
+  function rain() {
+    if (reduce) return;
+    for (let i = 0; i < 16; i++) {
+      const s = el("span", "rain", i % 3 ? "💗" : "✨");
+      s.style.left = 10 + Math.random() * 80 + "vw"; s.style.animationDelay = Math.random() * 0.25 + "s"; s.style.fontSize = 14 + Math.random() * 14 + "px";
+      document.body.appendChild(s); setTimeout(() => s.remove(), 1500);
+    }
+  }
 
-  /* ---------------- modal ---------------- */
+  /* ---------------- modal de contenido ---------------- */
   const modal = $("#modal"), body = $("#m-body");
   let lastFocus = null;
   function openModal(title, node) {
@@ -146,25 +135,49 @@
   }
   $("#m-close").addEventListener("click", closeModal);
   modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!modal.hidden) closeModal(); closeLock(); } });
 
-  function openDay(n) {
-    const s = state();
-    const btn = document.querySelector(`.day[data-n="${n}"]`);
-    if (n > s.day) {
+  /* día bloqueado: modal con cuenta atrás en directo (sin ninguna pista del contenido) */
+  let lockTimer = null;
+  function closeLock() { const l = $(".lockmodal"); if (l) l.remove(); clearInterval(lockTimer); }
+  function lockModal(n) {
+    closeLock();
+    const w = window.WRAPS[wrapOf(n)];
+    const m = el("div", "lockmodal", `<div class="lockcard" role="dialog" aria-modal="true" aria-labelledby="lk-t">
+      <div class="mini" style="background:${w.bg}"><svg viewBox="0 0 100 100" aria-hidden="true">${w.svg}</svg></div>
+      <h3 id="lk-t">Todavía no, mi amor 🙈</h3><p class="muted">El día ${n} se abre en:</p><div class="count" id="lk-count"></div>
+      <button class="btn" type="button" id="lk-ok">Vale, esperaré 💕</button></div>`);
+    m.addEventListener("click", (e) => { if (e.target === m) closeLock(); });
+    document.body.appendChild(m);
+    m.querySelector("#lk-ok").onclick = closeLock; m.querySelector("#lk-ok").focus();
+    const tick = () => {
+      let diff = Date.UTC(2026, 11, n) - wall(); if (diff < 0) diff = 0;
+      const d = Math.floor(diff / 864e5), h = Math.floor((diff % 864e5) / 36e5), mi = Math.floor((diff % 36e5) / 6e4), s = Math.floor((diff % 6e4) / 1e3);
+      const c = $("#lk-count"); if (!c) return;
+      c.innerHTML = [["días", d], ["horas", h], ["min", mi], ["seg", s]].map(([l, v]) => `<div>${pad(v)}<small>${l}</small></div>`).join("");
+      if (diff <= 0) { closeLock(); renderCal(); }
+    };
+    tick(); lockTimer = setInterval(tick, 1000);
+  }
+
+  function openDay(n, btn) {
+    if (n > today()) {
       if (btn && !reduce) { btn.classList.remove("shake"); void btn.offsetWidth; btn.classList.add("shake"); }
-      if (navigator.vibrate) navigator.vibrate(60);
-      const left = n - s.day;
-      toast(`Todavía no… quedan ${left} ${left === 1 ? "día" : "días"} 🔒`);
+      try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+      setTimeout(() => lockModal(n), reduce ? 0 : 300);
       return;
     }
-    const day = E.dias[n];
-    const wrap = el("div");
-    if (!day.b.length) {
-      wrap.appendChild(el("div", "card pending", `<p class="big">💌</p><p class="script">Esta sorpresa se está terminando de envolver…</p><p class="muted">vuelve un poquito más tarde</p>`));
-    } else day.b.forEach((b) => wrap.appendChild(renderBlock(b)));
-    if (day.b.length) { const op = opened(); op[n] = new Date().toISOString(); store.set("e27_abiertos", op); renderCal(); }
-    openModal(day.t, wrap);
+    const go = () => {
+      const day = E.dias[n];
+      const wrap = el("div");
+      if (!day.b.length) wrap.appendChild(el("div", "card pending", `<p class="big">💌</p><p class="script">Esta sorpresa se está terminando de envolver…</p><p class="muted">vuelve un poquito más tarde</p>`));
+      else day.b.forEach((b) => wrap.appendChild(renderBlock(b)));
+      if (day.b.length) { const op = opened(); op[n] = new Date().toISOString(); store.set("e27_abiertos", op); renderCal(); }
+      openModal(day.t, wrap);
+    };
+    if (reduce || !btn) { go(); return; }
+    btn.classList.add("unwrapping"); rain();
+    setTimeout(go, 700);
   }
 
   /* ---------------- bloques ---------------- */
@@ -342,28 +355,30 @@
     btn.textContent = old; btn.disabled = false;
   }
   $("#vales-btn").addEventListener("click", () => {
-    const s = state();
+    const dayNow = today();
     const w = el("div");
-    const ids = Object.keys(E.dias).map(Number).filter((n) => n <= s.day).flatMap((n) => E.dias[n].b.filter((b) => b.tipo === "vale").map((b) => b.id));
+    const ids = Object.keys(E.dias).map(Number).filter((n) => n <= dayNow).flatMap((n) => E.dias[n].b.filter((b) => b.tipo === "vale").map((b) => b.id));
     if (!ids.length) w.appendChild(el("div", "card pending", `<p class="big">🎟️</p><p class="muted">Aún no tienes vales. Los irás encontrando en el calendario.</p>`));
     ids.forEach((id) => w.appendChild(valeNode(id)));
     openModal("Mis vales", w);
   });
 
-  /* ---------------- partículas suaves ---------------- */
+  /* ---------------- partículas suaves: corazones y copos ---------------- */
   (function fx() {
     if (reduce) return;
     const c = $("#fx"), x = c.getContext("2d"); let W, H, ps = [];
     const size = () => { W = c.width = innerWidth; H = c.height = innerHeight; };
     size(); addEventListener("resize", size);
-    for (let i = 0; i < 22; i++) ps.push({ x: Math.random() * W, y: Math.random() * H, r: 3 + Math.random() * 6, v: 0.12 + Math.random() * 0.3, h: Math.random() < 0.45, o: 0.08 + Math.random() * 0.14 });
+    for (let i = 0; i < 30; i++) ps.push({ x: Math.random() * W, y: Math.random() * H, r: 3 + Math.random() * 6, v: 0.15 + Math.random() * 0.35, k: i % 3, o: 0.1 + Math.random() * 0.18, d: Math.random() * 6 });
     function heart(px, py, s) { x.beginPath(); x.moveTo(px, py + s / 4); x.bezierCurveTo(px, py - s / 2, px - s, py - s / 2, px - s, py + s / 4); x.bezierCurveTo(px - s, py + s, px, py + s * 1.2, px, py + s * 1.6); x.bezierCurveTo(px, py + s * 1.2, px + s, py + s, px + s, py + s / 4); x.bezierCurveTo(px + s, py - s / 2, px, py - s / 2, px, py + s / 4); x.fill(); }
+    let t = 0;
     (function loop() {
-      x.clearRect(0, 0, W, H);
+      t += 0.01; x.clearRect(0, 0, W, H);
       ps.forEach((p) => {
-        p.y -= p.v; if (p.y < -20) { p.y = H + 20; p.x = Math.random() * W; }
-        x.globalAlpha = p.o; x.fillStyle = p.h ? "#E8A0A8" : "#C9A96E";
-        if (p.h) heart(p.x, p.y, p.r); else { x.beginPath(); x.arc(p.x, p.y, p.r / 2, 0, 7); x.fill(); }
+        p.y += p.v; p.x += Math.sin(t + p.d) * 0.25; if (p.y > H + 20) { p.y = -20; p.x = Math.random() * W; }
+        x.globalAlpha = p.o;
+        if (p.k === 0) { x.fillStyle = "#E8A0A8"; heart(p.x, p.y, p.r); }
+        else { x.fillStyle = p.k === 1 ? "#fff" : "#C9A96E"; x.shadowColor = "#E8A0A8"; x.shadowBlur = p.k === 1 ? 4 : 0; x.beginPath(); x.arc(p.x, p.y, p.r / 2, 0, 7); x.fill(); x.shadowBlur = 0; }
       });
       requestAnimationFrame(loop);
     })();
