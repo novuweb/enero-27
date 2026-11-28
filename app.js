@@ -92,6 +92,7 @@
       b.addEventListener("click", () => openDay(n, b));
       g.appendChild(b);
     });
+    $("#vales-btn").hidden = !Object.keys(op).some((k) => today() >= +k && E.dias[k] && E.dias[k].b.some((x) => x.tipo === "vale"));
     sizeGrid();
   }
   addEventListener("resize", () => { if (!cal.hidden) sizeGrid(); });
@@ -357,7 +358,7 @@
   $("#vales-btn").addEventListener("click", () => {
     const dayNow = today();
     const w = el("div");
-    const ids = Object.keys(E.dias).map(Number).filter((n) => n <= dayNow).flatMap((n) => E.dias[n].b.filter((b) => b.tipo === "vale").map((b) => b.id));
+    const ids = Object.keys(E.dias).map(Number).filter((n) => n <= dayNow && opened()[n]).flatMap((n) => E.dias[n].b.filter((b) => b.tipo === "vale").map((b) => b.id));
     if (!ids.length) w.appendChild(el("div", "card pending", `<p class="big">🎟️</p><p class="muted">Aún no tienes vales. Los irás encontrando en el calendario.</p>`));
     ids.forEach((id) => w.appendChild(valeNode(id)));
     openModal("Mis vales", w);
