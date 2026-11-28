@@ -51,7 +51,7 @@
 
   function route() {
     clearInterval(timer);
-    if (!store.get("e27_ok", false)) { show("gate"); return; }
+    if (store.get("e27_ok", "") !== E.passHash) { show("gate"); return; }
     const s = state();
     if (s.phase === "before") { show("wait"); renderWait(); timer = setInterval(renderWait, 1000); }
     else { show("cal"); renderCal(); timer = setInterval(tickCal, 1000); }
@@ -67,7 +67,7 @@
     e.preventDefault();
     let ok = false;
     try { ok = (await sha($("#gate-pass").value)) === E.passHash; } catch (err) { ok = false; }
-    if (ok) { store.set("e27_ok", true); route(); }
+    if (ok) { store.set("e27_ok", E.passHash); route(); }
     else { $("#gate-err").hidden = false; $("#gate-pass").select(); }
   });
 
