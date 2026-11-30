@@ -144,3 +144,30 @@ body{background-image:radial-gradient(rgba(201,169,110,.07) 1px,transparent 1.2p
 @media(max-width:480px){h1{font-size:34px}h2{font-size:26px}.script{font-size:32px}.count div{min-width:60px;font-size:26px}}
 @media(min-width:481px){h1{font-size:48px}h2{font-size:32px}.script{font-size:40px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.list li{opacity:1;transform:none}}
+
+/* ---------- panel admin (solo Olmo; se activa con la contraseña de admin) ---------- */
+.adm-fab{position:fixed;left:12px;bottom:14px;z-index:60;border:0;border-radius:999px;padding:10px 16px;background:#3A2A2E;color:#fff;font:500 .85rem Inter,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer}
+.adm{position:fixed;inset:0;z-index:90;background:var(--paper);display:flex;flex-direction:column;font-family:Inter,sans-serif;color:var(--txt)}
+.adm[hidden]{display:none}
+.adm-top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--lock);font-size:1.05rem}
+.adm-x{border:0;background:none;font-size:1.8rem;line-height:1;cursor:pointer;color:var(--mut)}
+.adm-tabs{display:flex;gap:6px;padding:10px 12px 0}
+.adm-tabs button{flex:1;border:0;border-bottom:2px solid transparent;background:none;padding:10px 4px;font:500 .9rem Inter,sans-serif;color:var(--mut);cursor:pointer}
+.adm-tabs button.on{color:var(--wine);border-color:var(--wine)}
+.adm-body{flex:1;overflow:auto;padding:14px 16px 90px;max-width:620px;width:100%;margin:0 auto}
+.adm-help{color:var(--mut);font-size:.88rem;margin:6px 0 10px}
+.adm-l{display:block;font-size:.85rem;font-weight:500;margin:12px 0 4px}
+.adm-in{width:100%;min-height:44px;border:1px solid #e3d8d4;border-radius:10px;padding:9px 12px;font:1rem Inter,sans-serif;background:#fff;color:var(--txt)}
+textarea.adm-in{resize:vertical}
+.adm-row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.adm-b{height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--wine);color:#fff;font:500 .92rem Inter,sans-serif;cursor:pointer}
+.adm-b.ghost{background:transparent;color:var(--wine);border:1.5px solid var(--wine)}
+.adm-list{margin:14px 0;display:grid;gap:8px}
+.adm-item{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #eadfdb;border-radius:12px;padding:10px 12px;background:#fff}
+.adm-item small{color:var(--mut);display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-act{display:flex;gap:2px;flex-shrink:0}
+.adm-act button{border:0;background:#f6efec;border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:1rem}
+.adm-warn{color:#b85c00;font-size:.75rem;font-style:normal;background:#fff1de;border-radius:6px;padding:1px 6px}
+.adm hr{border:0;border-top:1px solid var(--lock);margin:18px 0}
+.adm-file input{font-size:.9rem;max-width:100%}
+.adm-new{border-left:3px solid var(--gold);padding-left:12px;margin-top:6px}

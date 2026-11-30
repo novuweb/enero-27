@@ -31,7 +31,9 @@
     return Date.UTC(m.year, m.month - 1, m.day, m.hour, m.minute, m.second);
   }
   // día desbloqueado: 0 antes del 1/12/2026, N durante diciembre, 31 desde el 1/1/2027
+  let sim = null; // solo modo admin: día simulado (0–31). Para ella siempre es null
   function today() {
+    if (sim !== null) return sim;
     const w = new Date(wall()), y = w.getUTCFullYear(), mo = w.getUTCMonth() + 1, d = w.getUTCDate();
     if (y < 2026 || (y === 2026 && mo < 12)) return 0;
     if (y === 2026 && mo === 12) return d;
@@ -48,14 +50,18 @@
   }
   $("#gate-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    let ok = false;
-    try { ok = (await sha($("#gate-pass").value)) === E.passHash; } catch (err) { ok = false; }
+    let ok = false, hs = "";
+    try { hs = await sha($("#gate-pass").value); ok = hs === E.passHash; } catch (err) { ok = false; }
+    if (hs === ADMIN_HASH && window.E27ADMIN) { store.set("e27_admin", true); route(); return; } // contraseña de admin (solo Olmo)
     if (ok) { store.set("e27_ok", E.passHash); route(); }
     else { $("#gate-err").hidden = false; $("#gate-pass").select(); }
   });
+  const ADMIN_HASH = "49d180ecf56132819571bf39d9b7b342522a2ac6d23c1418d3338251bfe469c8"; // SHA-256 de la contraseña de admin
   function route() {
-    const ok = store.get("e27_ok", "") === E.passHash;
+    const admin = store.get("e27_admin", false) === true && !!window.E27ADMIN;
+    const ok = admin || store.get("e27_ok", "") === E.passHash;
     gate.hidden = ok; cal.hidden = !ok;
+    if (admin) window.E27ADMIN.start(api);
     if (ok) renderCal();
   }
 
@@ -79,7 +85,7 @@
     const day = today(), op = opened(), g = $("#grid");
     g.innerHTML = "";
     ORDER.forEach((n) => {
-      const w = window.WRAPS[wrapOf(n)], locked = n > day, isToday = inDec() && n === day, done = !locked && op[n];
+      const w = window.WRAPS[wrapOf(n)], locked = n > day, isToday = (sim !== null ? sim >= 1 && sim <= 31 : inDec()) && n === day, done = !locked && op[n];
       const b = el("button", "day " + sizeOf(n) + (w.dark ? " dark" : ""));
       b.type = "button"; b.dataset.n = n;
       b.style.background = w.bg;
@@ -384,6 +390,10 @@
       requestAnimationFrame(loop);
     })();
   })();
+
+  /* interfaz para el panel admin (admin.js) */
+  const api = { E, renderCal, renderBlock, openModal, closeModal, toast, store,
+    setSim(n) { sim = n; renderCal(); }, getSim: () => sim };
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   syncTime().finally(route);
