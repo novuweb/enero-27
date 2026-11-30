@@ -396,5 +396,16 @@
     setSim(n) { sim = n; renderCal(); }, getSim: () => sim };
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  syncTime().finally(route);
+  /* cambios publicados desde el panel admin: edits.json (si no existe o falla, se ignora y queda days.js tal cual) */
+  async function loadPublished() {
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch("edits.json?_=" + Date.now(), { cache: "no-store", signal: ctl.signal }); clearTimeout(t);
+      if (!r.ok) return;
+      const d = await r.json();
+      Object.entries(d.dias || {}).forEach(([n, v]) => { if (E.dias[n] && v && Array.isArray(v.b)) E.dias[n] = v; });
+      if (d.vales && typeof d.vales === "object") Object.assign(E.vales, d.vales);
+    } catch (e) {}
+  }
+  syncTime().then(loadPublished).finally(route);
 })();

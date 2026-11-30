@@ -171,3 +171,4 @@ textarea.adm-in{resize:vertical}
 .adm hr{border:0;border-top:1px solid var(--lock);margin:18px 0}
 .adm-file input{font-size:.9rem;max-width:100%}
 .adm-new{border-left:3px solid var(--gold);padding-left:12px;margin-top:6px}
+.adm-det{margin-top:16px}.adm-det summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:6px 0}

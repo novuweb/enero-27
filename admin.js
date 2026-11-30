@@ -2,7 +2,7 @@
    PANEL ADMIN (solo para Olmo): se abre escribiendo la contraseña de admin en la pantalla de acceso.
    - Vista previa: simula cualquier día (0 = antes del 1/12, 31 = todo abierto) y ve el calendario como ella.
    - Editar: añade / cambia / reordena / borra bloques de cualquier día. Se guarda SOLO en este móvil.
-   - Exportar: copia o descarga los cambios para publicarlos (hay que pasarlos a Claude).
+   - Publicar: sube los cambios al repositorio (GitHub) con una clave guardada en este móvil; la web real los carga desde edits.json.
    Nada de esto altera lo que ve ella: su pantalla sigue leyendo days.js tal cual.
    ============================================================ */
 (function () {
@@ -246,10 +246,83 @@
   }
 
   /* ---------- publicar ---------- */
+  const GH = "e27_gh_token", REPO = "novuweb/enero-27";
+  const clean = (o) => { // quita los campos internos (_name, _local…) antes de publicar
+    if (Array.isArray(o)) return o.map(clean);
+    if (o && typeof o === "object") { const r = {}; Object.keys(o).forEach((k) => { if (!k.startsWith("_")) r[k] = clean(o[k]); }); return r; }
+    return o;
+  };
+  const b64utf8 = (str) => btoa(unescape(encodeURIComponent(str)));
+  const rand = () => Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 4);
+  function bytesToB64(buf) { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+  const EXT = { "image/jpeg": "jpg", "image/png": "png", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/wav": "wav", "audio/webm": "webm", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
+
+  async function gh(path, opts) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, Object.assign({ headers: { Authorization: "Bearer " + localStorage.getItem(GH), Accept: "application/vnd.github+json", "Content-Type": "application/json" } }, opts));
+    if (r.status === 401 || r.status === 403) throw new Error("GitHub no acepta la clave (¿caducada o sin permiso de escritura?). Crea otra y pégala de nuevo.");
+    return r;
+  }
+  async function putFile(path, contentB64, sha, msg) {
+    const r = await gh(path, { method: "PUT", body: JSON.stringify({ message: msg, content: contentB64, sha: sha || undefined }) });
+    if (!r.ok) { const t = await r.text(); throw new Error(`No se pudo subir ${path} (${r.status}). ${t.slice(0, 120)}`); }
+    return r.json();
+  }
+
+  async function publish(log) {
+    const dias = clone(edits.dias), vales = clone(edits.vales || {});
+    if (!Object.keys(dias).length && !Object.keys(vales).length) throw new Error("No hay cambios que publicar.");
+    // 1) subir las fotos / audios / vídeos nuevos a media/
+    const jobs = [];
+    const walk = (o) => {
+      if (Array.isArray(o)) return o.forEach(walk);
+      if (o && typeof o === "object") Object.keys(o).forEach((k) => {
+        const v = o[k];
+        if (typeof v === "string" && (v.startsWith("data:") || v.startsWith("blob:"))) jobs.push({ o, k, v, name: o._name || o._nameA || o._nameB || "" });
+        else walk(v);
+      });
+    };
+    walk(dias);
+    let n = 0;
+    for (const j of jobs) {
+      n++; log(`Subiendo archivo ${n} de ${jobs.length}…`);
+      let b64, type;
+      if (j.v.startsWith("data:")) { type = j.v.slice(5, j.v.indexOf(";")); b64 = j.v.slice(j.v.indexOf(",") + 1); }
+      else {
+        let res; try { res = await fetch(j.v); } catch (e) { res = null; }
+        if (!res || !res.ok) throw new Error(`El archivo «${j.name || "sin nombre"}» ya no está en la memoria del móvil. Vuelve a elegirlo en su bloque y publica otra vez.`);
+        const blob = await res.blob(); type = blob.type; b64 = bytesToB64(await blob.arrayBuffer());
+      }
+      const ext = EXT[type] || (j.name.split(".").pop() || "bin").toLowerCase();
+      const pre = type.startsWith("audio") ? "a" : type.startsWith("video") ? "v" : "f";
+      const path = `media/${pre}-${rand()}.${ext}`;
+      await putFile(path, b64, null, "Admin: subir " + path);
+      j.o[j.k] = path;
+    }
+    // 2) mezclar con lo ya publicado y guardar edits.json
+    log("Guardando los cambios…");
+    let base = { dias: {}, vales: {} }, sha;
+    const cur = await gh("edits.json");
+    if (cur.ok) { const d = await cur.json(); sha = d.sha; try { base = JSON.parse(decodeURIComponent(escape(atob(d.content.replace(/\n/g, ""))))); } catch (e) {} }
+    const out = { v: Date.now(), dias: Object.assign({}, base.dias || {}, clean(dias)), vales: Object.assign({}, base.vales || {}, clean(vales)) };
+    await putFile("edits.json", b64utf8(JSON.stringify(out, null, 1)), sha, "Admin: publicar cambios del calendario");
+    // lo subido ya es definitivo: las rutas de media/ sustituyen a las temporales también en local
+    Object.keys(dias).forEach((k) => { edits.dias[k] = dias[k]; E.dias[k] = clone(dias[k]); });
+    persist(); app.renderCal();
+    return out.v;
+  }
+  async function waitLive(v, log) {
+    for (let i = 0; i < 30; i++) {
+      try { const r = await fetch("edits.json?_=" + Date.now(), { cache: "no-store" }); if (r.ok && (await r.json()).v === v) return true; } catch (e) {}
+      log(`Publicado en GitHub. Esperando a que la web lo muestre… (${i * 8}s)`);
+      await new Promise((r) => setTimeout(r, 8000));
+    }
+    return false;
+  }
+
   function exportData(withImages) {
     const out = { cambios: { dias: clone(edits.dias), vales: clone(edits.vales || {}) }, archivosPendientes: [] };
     const walk = (o, where) => {
-      if (Array.isArray(o)) return o.forEach((v, k) => walk(v, where));
+      if (Array.isArray(o)) return o.forEach((v) => walk(v, where));
       if (o && typeof o === "object") {
         Object.keys(o).forEach((k) => {
           const v = o[k];
@@ -264,16 +337,42 @@
   }
   function tabExport(b) {
     const ch = Object.keys(edits.dias), nv = Object.keys(edits.vales || {}).length;
-    b.innerHTML = `<p class="adm-help">Lo que has cambiado vive solo en este móvil. Para que lo vea ella hay que publicarlo: copia los cambios y pásaselos a Claude (con los archivos de audio o vídeo que hayas elegido).</p>
-      <p><b>${ch.length}</b> día(s) cambiado(s)${ch.length ? ": " + ch.sort((a, c) => a - c).join(", ") : ""} · <b>${nv}</b> vale(s) nuevo(s)</p>`;
-    const row = h("div", "adm-row");
-    const c1 = h("button", "adm-b", "Copiar cambios"); c1.type = "button";
-    c1.onclick = async () => { const s = JSON.stringify(exportData(false), null, 1); try { await navigator.clipboard.writeText(s); app.toast("Copiado ✓"); } catch (e) { prompt("Copia esto:", s); } };
+    b.innerHTML = `<p class="adm-help">Lo que cambias aquí solo se ve en este móvil. «Publicar» lo sube a la web real y ella lo verá en 1–2 minutos.</p>
+      <p><b>${ch.length}</b> día(s) con cambios${ch.length ? ": " + ch.sort((a, c) => a - c).join(", ") : ""} · <b>${nv}</b> vale(s) nuevo(s)</p>`;
+    const log = h("p", "adm-help"); log.id = "adm-log"; log.setAttribute("role", "status");
+    const say = (t) => { log.textContent = t; };
+    if (!localStorage.getItem(GH)) {
+      const box = h("div", "adm-new", `<p class="adm-help"><b>Antes de publicar (una sola vez):</b> crea una clave de GitHub solo para este calendario.<br>
+        1) Abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a><br>
+        2) Nombre: «calendario». En <i>Repository access</i> elige <i>Only select repositories</i> → <b>enero-27</b>.<br>
+        3) En <i>Permissions → Repository permissions</i>, pon <b>Contents: Read and write</b>.<br>
+        4) Genera la clave, cópiala y pégala aquí. Solo se guarda en este móvil.</p>`);
+      const inp = h("input", "adm-in"); inp.type = "password"; inp.placeholder = "Pega aquí la clave (github_pat_…)"; inp.autocomplete = "off";
+      const sv = h("button", "adm-b", "Guardar clave"); sv.type = "button"; sv.style.marginTop = "10px";
+      sv.onclick = () => { if (inp.value.trim().length < 20) return app.toast("Esa clave no parece válida."); localStorage.setItem(GH, inp.value.trim()); render(); };
+      box.append(inp, sv); b.appendChild(box);
+    } else {
+      const row = h("div", "adm-row");
+      const go = h("button", "adm-b", "Publicar ahora"); go.type = "button"; go.disabled = !ch.length && !nv;
+      go.onclick = async () => {
+        go.disabled = true;
+        try { const v = await publish(say); const live = await waitLive(v, say); say(live ? "Ya está en la web real ✓" : "Publicado en GitHub. La web puede tardar un par de minutos más en mostrarlo."); app.toast(live ? "Publicado ✓" : "Publicado"); }
+        catch (e) { say("Error: " + e.message); }
+        go.disabled = false;
+      };
+      const ck = h("button", "adm-b ghost", "Cambiar clave"); ck.type = "button"; ck.onclick = () => { localStorage.removeItem(GH); render(); };
+      row.append(go, ck); b.appendChild(row);
+    }
+    b.appendChild(log);
+    const det = h("details", "adm-det", "<summary>Plan B: copiar los cambios a mano</summary>");
+    const row2 = h("div", "adm-row");
+    const c1 = h("button", "adm-b ghost", "Copiar cambios"); c1.type = "button";
+    c1.onclick = async () => { const s2 = JSON.stringify(exportData(false), null, 1); try { await navigator.clipboard.writeText(s2); app.toast("Copiado ✓"); } catch (e) { prompt("Copia esto:", s2); } };
     const c2 = h("button", "adm-b ghost", "Descargar con fotos (.json)"); c2.type = "button";
     c2.onclick = () => { const a = h("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData(true))], { type: "application/json" })); a.download = "cambios-calendario.json"; document.body.appendChild(a); a.click(); a.remove(); };
-    row.append(c1, c2); b.appendChild(row);
-    const cl = h("button", "adm-b ghost", "Descartar TODOS los cambios de este móvil"); cl.type = "button";
-    cl.onclick = () => { if (confirm("¿Borrar todos los cambios guardados en este móvil?")) { localStorage.removeItem(KEY); location.reload(); } };
+    row2.append(c1, c2); det.appendChild(row2); b.appendChild(det);
+    const cl = h("button", "adm-b ghost", "Descartar los cambios de este móvil"); cl.type = "button";
+    cl.onclick = () => { if (confirm("¿Borrar los cambios guardados en este móvil que NO hayas publicado?")) { localStorage.removeItem(KEY); location.reload(); } };
     b.append(h("hr"), cl);
   }
 })();
