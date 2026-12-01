@@ -1,5 +1,5 @@
 {
- "v": 1796082902395,
+ "v": 1796149024590,
  "dias": {
   "1": {
    "t": "Una de nuestras primeras fotos juntos",
@@ -30,6 +30,16 @@
        "src": "media/f-bjhtd5wb.jpg"
       }
      ]
+    }
+   ]
+  },
+  "2": {
+   "t": "Cancióncitas que me recuerdan a mi princesita ",
+   "b": [
+    {
+     "tipo": "playlist",
+     "spotify": "playlist/3ETbZjnkO3pmpO57RLmotK",
+     "texto": "Cancióncitas que me recuerdan a mi princesita "
     }
    ]
   }
