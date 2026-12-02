@@ -1,5 +1,5 @@
 {
- "v": 1796246645406,
+ "v": 1796246756426,
  "dias": {
   "1": {
    "t": "Una de nuestras primeras fotos juntos",
@@ -54,6 +54,23 @@
      "tipo": "puzzle",
      "src": "media/f-zolz5hj6.jpg",
      "mensaje": "Por fin "
+    }
+   ]
+  },
+  "5": {
+   "t": "Lista",
+   "b": [
+    {
+     "tipo": "lista",
+     "titulo": "Razones por las q te amo ",
+     "items": [
+      "Eres la chica más linda del mundo",
+      "Tu oreja",
+      "La única que me entiende",
+      "La única persona q me hace caso",
+      "Tu culo estaba claro que había q ponerlo",
+      "Muchas más que ahora te digo"
+     ]
     }
    ]
   }
